@@ -1,11 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 const String kDefaultBaseUrl = String.fromEnvironment(
   'NEMO_BASE_URL',
   defaultValue: 'http://164.52.193.40:8000',
 );
+
+const MethodChannel _pickerChannel = MethodChannel('nemo/picker');
 
 void main() => runApp(const NemoStandaloneApp());
 
@@ -41,11 +45,10 @@ class NemoHome extends StatefulWidget {
 }
 
 class _NemoHomeState extends State<NemoHome> {
-  String baseUrl = kDefaultBaseUrl;
+  final String baseUrl = kDefaultBaseUrl;
   final input = TextEditingController();
   final scroll = ScrollController();
   final List<Msg> messages = [];
-  List<String> ragFiles = [];
   bool busy = false;
   String status = 'Ready';
 
@@ -54,11 +57,7 @@ class _NemoHomeState extends State<NemoHome> {
   @override
   void initState() {
     super.initState();
-    syncAll();
-  }
-
-  Future<void> syncAll() async {
-    await Future.wait([loadHistory(), loadFiles()]);
+    loadHistory();
   }
 
   void scrollEnd() {
@@ -105,20 +104,6 @@ class _NemoHomeState extends State<NemoHome> {
     } catch (e) {
       setState(() => status = 'Offline: $e');
     }
-  }
-
-  Future<void> loadFiles() async {
-    try {
-      final r = await http.get(u('/rag/files')).timeout(const Duration(seconds: 20));
-      if (r.statusCode != 200) return;
-      final d = jsonDecode(r.body);
-      final list = d is List ? d : (d is Map ? (d['files'] ?? []) : []);
-      setState(() {
-        ragFiles = list
-            .map((e) => e is Map ? (e['filename'] ?? e['name'] ?? e.toString()).toString() : e.toString())
-            .toList();
-      });
-    } catch (_) {}
   }
 
   Future<void> _requestChat(String text, {int? replyAt}) async {
@@ -202,133 +187,47 @@ class _NemoHomeState extends State<NemoHome> {
     );
   }
 
-  Future<void> uploadNoteAsFile(String filename, String content) async {
-    final req = http.MultipartRequest('POST', u('/rag/upload'));
-    req.files.add(http.MultipartFile.fromString('file', content, filename: filename));
-    final streamed = await req.send().timeout(const Duration(seconds: 60));
-    if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
-      await loadFiles();
+  Future<void> pickAndUploadFile() async {
+    if (busy) return;
+    try {
+      final res = await _pickerChannel.invokeMethod('pickFile');
+      if (res == null) return;
+      final path = (res['path'] ?? '').toString();
+      final name = (res['name'] ?? 'upload.bin').toString();
+      if (path.isEmpty) return;
+
+      setState(() {
+        busy = true;
+        status = 'Uploading $name...';
+      });
+
+      final req = http.MultipartRequest('POST', u('/rag/upload'));
+      req.files.add(await http.MultipartFile.fromPath('file', path, filename: name));
+      final streamed = await req.send().timeout(const Duration(seconds: 120));
+      final body = await streamed.stream.bytesToString();
+
+      setState(() {
+        messages.add(
+          Msg(
+            'assistant',
+            streamed.statusCode >= 200 && streamed.statusCode < 300
+                ? 'Uploaded $name'
+                : 'Upload failed (${streamed.statusCode}): $body',
+          ),
+        );
+        status = 'Connected';
+      });
+    } catch (e) {
+      setState(() {
+        messages.add(Msg('assistant', 'Upload error: $e'));
+        status = 'Error';
+      });
+    } finally {
       if (mounted) {
-        setState(() => status = 'Uploaded $filename');
+        setState(() => busy = false);
+        scrollEnd();
       }
-    } else if (mounted) {
-      setState(() => status = 'Upload failed (${streamed.statusCode})');
     }
-  }
-
-  void openUploadNoteDialog() {
-    final nameCtrl = TextEditingController(text: 'notes.txt');
-    final bodyCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Upload text / note to NEMO'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Filename')),
-            const SizedBox(height: 8),
-            TextField(
-              controller: bodyCtrl,
-              minLines: 4,
-              maxLines: 8,
-              decoration: const InputDecoration(hintText: 'Paste text or notes to index...'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final fn = nameCtrl.text.trim().isEmpty ? 'notes.txt' : nameCtrl.text.trim();
-              final txt = bodyCtrl.text.trim();
-              Navigator.pop(context);
-              if (txt.isEmpty) return;
-              await uploadNoteAsFile(fn, txt);
-            },
-            child: const Text('Upload'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void openPlusSheet() async {
-    await loadFiles();
-    if (!mounted) return;
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ListTile(
-            leading: const Icon(Icons.upload_file),
-            title: const Text('Upload text / note to RAG'),
-            onTap: () {
-              Navigator.pop(context);
-              openUploadNoteDialog();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.dns),
-            title: Text('Server URL ($baseUrl)'),
-            onTap: () {
-              Navigator.pop(context);
-              openServerDialog();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_sweep),
-            title: const Text('Clear chat history'),
-            onTap: () async {
-              Navigator.pop(context);
-              await http.delete(u('/history')).timeout(const Duration(seconds: 15));
-              setState(() {
-                messages.clear();
-                status = 'History cleared';
-              });
-            },
-          ),
-          const Divider(),
-          const Text('Indexed RAG Files', style: TextStyle(fontWeight: FontWeight.bold)),
-          if (ragFiles.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('No indexed files.')),
-          for (final name in ragFiles)
-            ListTile(
-              title: Text(name),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  await http.delete(u('/rag/files/${Uri.encodeComponent(name)}'));
-                  await loadFiles();
-                  if (mounted) Navigator.pop(context);
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  void openServerDialog() {
-    final c = TextEditingController(text: baseUrl);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('NEMO Endpoint'),
-        content: TextField(controller: c, decoration: const InputDecoration(hintText: 'http://164.52.193.40:8000')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              setState(() => baseUrl = c.text.trim());
-              Navigator.pop(context);
-              syncAll();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -433,8 +332,8 @@ class _NemoHomeState extends State<NemoHome> {
                         children: [
                           IconButton(
                             icon: const Icon(Icons.add),
-                            onPressed: busy ? null : openPlusSheet,
-                            tooltip: 'Upload & options',
+                            onPressed: busy ? null : pickAndUploadFile,
+                            tooltip: 'Upload file',
                           ),
                           Expanded(
                             child: TextField(
