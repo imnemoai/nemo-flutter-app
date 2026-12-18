@@ -108,37 +108,6 @@ jobs:
                   txt = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", txt)
                   txt = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", txt)
                   gp.write_text(txt, encoding="utf-8")
-
-          root_kts = Path("/tmp/nemo_build/android/build.gradle.kts")
-          root_groovy = Path("/tmp/nemo_build/android/build.gradle")
-          if root_kts.exists():
-              txt = root_kts.read_text(encoding="utf-8")
-              hook = """
-          subprojects {
-              afterEvaluate {
-                  val ext = extensions.findByName("android")
-                  if (ext != null) {
-                      val setCompile = ext.javaClass.methods.firstOrNull { it.name == "compileSdk" && it.parameterCount == 1 }
-                      setCompile?.invoke(ext, 36)
-                  }
-              }
-          }
-          """
-              if "setCompile" not in txt:
-                  root_kts.write_text(txt + hook, encoding="utf-8")
-          elif root_groovy.exists():
-              txt = root_groovy.read_text(encoding="utf-8")
-              hook = """
-          subprojects {
-              afterEvaluate { project ->
-                  if (project.hasProperty("android")) {
-                      project.android.compileSdkVersion 36
-                  }
-              }
-          }
-          """
-              if "compileSdkVersion 36" not in txt:
-                  root_groovy.write_text(txt + hook, encoding="utf-8")
           PY
 
           cd /tmp/nemo_build
