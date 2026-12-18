@@ -31,7 +31,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Assemble clean Flutter project & build APK
+      - name: Build standalone APK
         env:
           NEMO_BASE_URL: ${{ inputs.nemo_base_url || vars.NEMO_BASE_URL || 'http://164.52.193.40:8000' }}
         run: |
@@ -39,70 +39,56 @@ jobs:
           rm -rf /tmp/nemo_build
           flutter create --platforms=android --project-name nemo_app --org com.nemo /tmp/nemo_build
 
+          rm -f /tmp/nemo_build/pubspec.lock
           cp src/pubspec.yaml /tmp/nemo_build/pubspec.yaml
           mkdir -p /tmp/nemo_build/lib
           cp src/lib/main.dart /tmp/nemo_build/lib/main.dart
 
           mkdir -p /tmp/nemo_build/android/app/src/main/res/xml
-          printf '%s\n' \
-            '<?xml version="1.0" encoding="utf-8"?>' \
-            '<network-security-config>' \
-            '    <base-config cleartextTrafficPermitted="true">' \
-            '        <trust-anchors>' \
-            '            <certificates src="system" />' \
-            '        </trust-anchors>' \
-            '    </base-config>' \
-            '</network-security-config>' \
-            > /tmp/nemo_build/android/app/src/main/res/xml/network_security_config.xml
+          cat <<'EOF' > /tmp/nemo_build/android/app/src/main/res/xml/network_security_config.xml
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
+EOF
 
-          printf '%s\n' \
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">' \
-            '    <uses-permission android:name="android.permission.INTERNET" />' \
-            '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />' \
-            '    <application' \
-            '        android:label="NEMO"' \
-            '        android:name="${applicationName}"' \
-            '        android:icon="@mipmap/ic_launcher"' \
-            '        android:usesCleartextTraffic="true"' \
-            '        android:networkSecurityConfig="@xml/network_security_config">' \
-            '        <activity' \
-            '            android:name=".MainActivity"' \
-            '            android:exported="true"' \
-            '            android:launchMode="singleTop"' \
-            '            android:taskAffinity=""' \
-            '            android:theme="@style/LaunchTheme"' \
-            '            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"' \
-            '            android:hardwareAccelerated="true"' \
-            '            android:windowSoftInputMode="adjustResize">' \
-            '            <meta-data' \
-            '                android:name="io.flutter.embedding.android.NormalTheme"' \
-            '                android:resource="@style/NormalTheme" />' \
-            '            <intent-filter>' \
-            '                <action android:name="android.intent.action.MAIN" />' \
-            '                <category android:name="android.intent.category.LAUNCHER" />' \
-            '            </intent-filter>' \
-            '        </activity>' \
-            '        <meta-data' \
-            '            android:name="flutterEmbedding"' \
-            '            android:value="2" />' \
-            '    </application>' \
-            '</manifest>' \
-            > /tmp/nemo_build/android/app/src/main/AndroidManifest.xml
-
-          python3 -c '
-from pathlib import Path
-import re
-
-for gradle_name in ("build.gradle.kts", "build.gradle"):
-    gp = Path("/tmp/nemo_build/android/app") / gradle_name
-    if gp.exists():
-        txt = gp.read_text(encoding="utf-8")
-        txt = re.sub(r"compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)", "compileSdk = 36", txt)
-        txt = re.sub(r"targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)", "targetSdk = 36", txt)
-        txt = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", txt)
-        txt = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", txt)
-        gp.write_text(txt, encoding="utf-8")
-'
+          cat <<'EOF' > /tmp/nemo_build/android/app/src/main/AndroidManifest.xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application
+        android:label="NEMO"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>
+EOF
 
           cd /tmp/nemo_build
           flutter pub get
