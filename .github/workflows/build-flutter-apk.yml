@@ -106,18 +106,18 @@ jobs:
                   txt = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", txt)
                   txt = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", txt)
                   gp.write_text(txt, encoding="utf-8")
-          PY
 
-          cd /tmp/nemo_build
-          flutter pub get
-          flutter build apk --release --dart-define=NEMO_BASE_URL="$NEMO_BASE_URL"
-
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          cp /tmp/nemo_build/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nemo-standalone-apk
-          path: out/app-release.apk
-          retention-days: 14
+          root_kts = Path("/tmp/nemo_build/android/build.gradle.kts")
+          root_groovy = Path("/tmp/nemo_build/android/build.gradle")
+          if root_kts.exists():
+              txt = root_kts.read_text(encoding="utf-8")
+              hook = (
+                  '\nsubprojects {\n'
+                  '    afterEvaluate {\n'
+                  '        val ext = extensions.findByName("android")\n'
+                  '        if (ext != null) {\n'
+                  '            val setCompile = ext.javaClass.methods.firstOrNull { it.name == "compileSdk" && it.parameterCount == 1 }\n'
+                  '            setCompile?.invoke(ext, 36)\n'
+                  '        }\n'
+                  '    }\n'
+                  '}\
