@@ -34,7 +34,7 @@ jobs:
       - name: Build standalone APK
         env:
           NEMO_BASE_URL: ${{ inputs.nemo_base_url || vars.NEMO_BASE_URL || 'http://164.52.193.40:8000' }}
-        run:
+        run: |
           set -euo pipefail
           rm -rf /tmp/nemo_build
           flutter create --platforms=android --project-name nemo_app --org com.nemo /tmp/nemo_build
