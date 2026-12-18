@@ -17,6 +17,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Preserve existing repo files (pubspec.yaml, lib/main.dart) while scaffolding android/
+          clean: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -29,6 +32,51 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Generate Android project & enable cleartext HTTP
+        run: |
+          flutter create --platforms=android --org com.nemo .
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest_path.read_text(encoding="utf-8")
+
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace(
+                  "<manifest ",
+                  '<manifest ',
+                  1,
+              )
+              xml = re.sub(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n    <uses-permission android:name="android.permission.INTERNET" />',
+                  xml,
+                  count=1,
+              )
+
+          if "android:usesCleartextTraffic=" in xml:
+              xml = re.sub(
+                  r'android:usesCleartextTraffic="(true|false)"',
+                  'android:usesCleartextTraffic="true"',
+                  xml,
+              )
+          else:
+              xml = re.sub(
+                  r'(<application\b)([^>]*>)',
+                  r'\1 android:usesCleartextTraffic="true"\2',
+                  xml,
+                  count=1,
+              )
+
+          # Set a clean launcher label for NEMO
+          if 'android:label="' in xml:
+              xml = re.sub(r'android:label="[^"]*"', 'android:label="NEMO"', xml, count=1)
+
+          manifest_path.write_text(xml, encoding="utf-8")
+          print("Updated AndroidManifest.xml successfully.")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
