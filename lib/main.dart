@@ -20,7 +20,7 @@ class NemoStandaloneApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF10A37F),
+        colorSchemeSeed: const Color(0xFF0B2545),
       ),
       home: const NemoHome(),
     );
@@ -202,12 +202,111 @@ class _NemoHomeState extends State<NemoHome> {
     );
   }
 
-  Future<void> clearHistory() async {
-    await http.delete(u('/history')).timeout(const Duration(seconds: 15));
-    setState(() {
-      messages.clear();
-      status = 'History cleared';
-    });
+  Future<void> uploadNoteAsFile(String filename, String content) async {
+    final req = http.MultipartRequest('POST', u('/rag/upload'));
+    req.files.add(http.MultipartFile.fromString('file', content, filename: filename));
+    final streamed = await req.send().timeout(const Duration(seconds: 60));
+    if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
+      await loadFiles();
+      if (mounted) {
+        setState(() => status = 'Uploaded $filename');
+      }
+    } else if (mounted) {
+      setState(() => status = 'Upload failed (${streamed.statusCode})');
+    }
+  }
+
+  void openUploadNoteDialog() {
+    final nameCtrl = TextEditingController(text: 'notes.txt');
+    final bodyCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Upload text / note to NEMO'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Filename')),
+            const SizedBox(height: 8),
+            TextField(
+              controller: bodyCtrl,
+              minLines: 4,
+              maxLines: 8,
+              decoration: const InputDecoration(hintText: 'Paste text or notes to index...'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final fn = nameCtrl.text.trim().isEmpty ? 'notes.txt' : nameCtrl.text.trim();
+              final txt = bodyCtrl.text.trim();
+              Navigator.pop(context);
+              if (txt.isEmpty) return;
+              await uploadNoteAsFile(fn, txt);
+            },
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void openPlusSheet() async {
+    await loadFiles();
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.upload_file),
+            title: const Text('Upload text / note to RAG'),
+            onTap: () {
+              Navigator.pop(context);
+              openUploadNoteDialog();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.dns),
+            title: Text('Server URL ($baseUrl)'),
+            onTap: () {
+              Navigator.pop(context);
+              openServerDialog();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_sweep),
+            title: const Text('Clear chat history'),
+            onTap: () async {
+              Navigator.pop(context);
+              await http.delete(u('/history')).timeout(const Duration(seconds: 15));
+              setState(() {
+                messages.clear();
+                status = 'History cleared';
+              });
+            },
+          ),
+          const Divider(),
+          const Text('Indexed RAG Files', style: TextStyle(fontWeight: FontWeight.bold)),
+          if (ragFiles.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('No indexed files.')),
+          for (final name in ragFiles)
+            ListTile(
+              title: Text(name),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  await http.delete(u('/rag/files/${Uri.encodeComponent(name)}'));
+                  await loadFiles();
+                  if (mounted) Navigator.pop(context);
+                },
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   void openServerDialog() {
@@ -232,38 +331,13 @@ class _NemoHomeState extends State<NemoHome> {
     );
   }
 
-  void openFilesSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('RAG Files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          if (ragFiles.isEmpty) const Text('No indexed files.'),
-          for (final name in ragFiles)
-            ListTile(
-              title: Text(name),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  await http.delete(u('/rag/files/${Uri.encodeComponent(name)}'));
-                  await loadFiles();
-                  if (mounted) Navigator.pop(context);
-                  openFilesSheet();
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
+      backgroundColor: const Color(0xFF0A0F1A),
       appBar: AppBar(
+        backgroundColor: const Color(0xFF0A0F1A),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -271,62 +345,76 @@ class _NemoHomeState extends State<NemoHome> {
             Text(status, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
           ],
         ),
-        actions: [
-          IconButton(icon: const Icon(Icons.folder_open), onPressed: openFilesSheet, tooltip: 'RAG Files'),
-          IconButton(icon: const Icon(Icons.dns), onPressed: openServerDialog, tooltip: 'Server URL'),
-          IconButton(icon: const Icon(Icons.delete_sweep), onPressed: busy ? null : clearHistory, tooltip: 'Clear'),
-        ],
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView.builder(
-              controller: scroll,
-              padding: const EdgeInsets.all(12),
-              itemCount: messages.length,
-              itemBuilder: (_, i) {
-                final m = messages[i];
-                final isUser = m.role == 'user';
-                return Align(
-                  alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                  child: GestureDetector(
-                    onLongPress: isUser ? () => editSentMessage(i) : null,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      padding: const EdgeInsets.all(12),
-                      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
-                      decoration: BoxDecoration(
-                        color: isUser ? cs.primaryContainer : cs.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SelectableText(m.text),
-                          if (isUser) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (m.edited)
-                                  Text(
-                                    'edited',
-                                    style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
-                                  ),
-                                if (m.edited) const SizedBox(width: 6),
-                                InkWell(
-                                  onTap: () => editSentMessage(i),
-                                  child: Icon(Icons.edit, size: 14, color: cs.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
+            child: Stack(
+              children: [
+                Center(
+                  child: Container(
+                    width: 156,
+                    height: 156,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF0D2B52),
+                      border: Border.all(color: const Color(0xFF1D4ED8).withValues(alpha: 0.5), width: 2),
+                    ),
+                    padding: const EdgeInsets.all(14),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/nemo_logo.jpeg',
+                        fit: BoxFit.cover,
                       ),
                     ),
                   ),
-                );
-              },
+                ),
+                ListView.builder(
+                  controller: scroll,
+                  padding: const EdgeInsets.all(12),
+                  itemCount: messages.length,
+                  itemBuilder: (_, i) {
+                    final m = messages[i];
+                    final isUser = m.role == 'user';
+                    return Align(
+                      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                      child: GestureDetector(
+                        onLongPress: isUser ? () => editSentMessage(i) : null,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.all(12),
+                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
+                          decoration: BoxDecoration(
+                            color: isUser ? const Color(0xFF133A6B) : const Color(0xFF131B2E),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SelectableText(m.text),
+                              if (isUser) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (m.edited)
+                                      Text('edited', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
+                                    if (m.edited) const SizedBox(width: 6),
+                                    InkWell(
+                                      onTap: () => editSentMessage(i),
+                                      child: Icon(Icons.edit, size: 14, color: cs.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
           SafeArea(
@@ -335,16 +423,34 @@ class _NemoHomeState extends State<NemoHome> {
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: input,
-                      minLines: 1,
-                      maxLines: 5,
-                      decoration: InputDecoration(
-                        hintText: 'Ask NEMO...',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111827),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: Colors.white24),
                       ),
-                      onSubmitted: (_) => sendChat(),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.add),
+                            onPressed: busy ? null : openPlusSheet,
+                            tooltip: 'Upload & options',
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: input,
+                              minLines: 1,
+                              maxLines: 5,
+                              decoration: const InputDecoration(
+                                hintText: 'Ask NEMO...',
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                              ),
+                              onSubmitted: (_) => sendChat(),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
