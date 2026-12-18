@@ -42,6 +42,8 @@ jobs:
           cp src/pubspec.yaml /tmp/nemo_build/pubspec.yaml
           mkdir -p /tmp/nemo_build/lib
           cp src/lib/main.dart /tmp/nemo_build/lib/main.dart
+          mkdir -p /tmp/nemo_build/assets
+          cp src/nemo_logo.jpeg /tmp/nemo_build/assets/nemo_logo.jpeg
           mkdir -p /tmp/nemo_build/android/app/src/main/res/xml
           printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors><certificates src="system"/></trust-anchors></base-config></network-security-config>' > /tmp/nemo_build/android/app/src/main/res/xml/network_security_config.xml
           python3 -c 'import re, pathlib; p = pathlib.Path("/tmp/nemo_build/android/app/src/main/AndroidManifest.xml"); s = p.read_text(); s = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"NEMO\"", s); s = s.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <application", 1) if "android.permission.INTERNET" not in s else s; s = s.replace("<application", "<application android:usesCleartextTraffic=\"true\" android:networkSecurityConfig=\"@xml/network_security_config\"", 1) if "usesCleartextTraffic" not in s else s; p.write_text(s)'
