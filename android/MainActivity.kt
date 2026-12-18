@@ -11,33 +11,35 @@ import java.io.File
 import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
-    private val CHANNEL = "nemo/picker"
-    private val REQ_PICK = 9001
+    private val channelName = "nemo/picker"
+    private val reqPick = 9001
     private var pendingResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method == "pickFile") {
-                if (pendingResult != null) {
-                    result.error("BUSY", "Picker already open", null)
-                    return@setMethodCallHandler
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "pickFile") {
+                    if (pendingResult != null) {
+                        result.error("BUSY", "Picker already open", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    startActivityForResult(intent, reqPick)
+                } else {
+                    result.notImplemented()
                 }
-                pendingResult = result
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
-                startActivityForResult(intent, REQ_PICK)
-            } else {
-                result.notImplemented()
             }
-        }
     }
 
+    @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PICK) return
+        if (requestCode != reqPick) return
         val cb = pendingResult
         pendingResult = null
         if (cb == null) return
