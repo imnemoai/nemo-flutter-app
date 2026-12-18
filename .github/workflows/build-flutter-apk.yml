@@ -45,6 +45,7 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           xml_dir = Path("/tmp/nemo_build/android/app/src/main/res/xml")
           xml_dir.mkdir(parents=True, exist_ok=True)
@@ -95,6 +96,16 @@ jobs:
               '</manifest>\n',
               encoding="utf-8",
           )
+
+          for gradle_name in ("build.gradle.kts", "build.gradle"):
+              gp = Path("/tmp/nemo_build/android/app") / gradle_name
+              if gp.exists():
+                  txt = gp.read_text(encoding="utf-8")
+                  txt = re.sub(r"compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)", "compileSdk = 36", txt)
+                  txt = re.sub(r"targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)", "targetSdk = 36", txt)
+                  txt = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", txt)
+                  txt = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", txt)
+                  gp.write_text(txt, encoding="utf-8")
           PY
 
           cd /tmp/nemo_build
