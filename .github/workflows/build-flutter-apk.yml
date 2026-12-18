@@ -108,6 +108,33 @@ jobs:
                   txt = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", txt)
                   txt = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", txt)
                   gp.write_text(txt, encoding="utf-8")
+
+          settings_kts = Path("/tmp/nemo_build/android/settings.gradle.kts")
+          settings_groovy = Path("/tmp/nemo_build/android/settings.gradle")
+          if settings_kts.exists():
+              txt = settings_kts.read_text(encoding="utf-8")
+              hook = """
+          gradle.beforeProject {
+              plugins.withId("com.android.library") {
+                  extensions.configure<com.android.build.gradle.LibraryExtension> {
+                      compileSdk = 36
+                  }
+              }
+          }
+          """
+              if "LibraryExtension" not in txt:
+                  settings_kts.write_text(txt + hook, encoding="utf-8")
+          elif settings_groovy.exists():
+              txt = settings_groovy.read_text(encoding="utf-8")
+              hook = """
+          gradle.beforeProject { project ->
+              project.plugins.withId("com.android.library") {
+                  project.android.compileSdkVersion 36
+              }
+          }
+          """
+              if "com.android.library" not in txt:
+                  settings_groovy.write_text(txt + hook, encoding="utf-8")
           PY
 
           cd /tmp/nemo_build
