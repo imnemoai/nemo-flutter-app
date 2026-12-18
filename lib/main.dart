@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -230,6 +229,21 @@ class _NemoHomeState extends State<NemoHome> {
     }
   }
 
+  Future<void> startVoiceInput() async {
+    if (busy) return;
+    try {
+      final text = await _pickerChannel.invokeMethod<String>('voiceInput');
+      if (text == null || text.trim().isEmpty) return;
+      setState(() {
+        final current = input.text.trim();
+        input.text = current.isEmpty ? text.trim() : '$current ${text.trim()}';
+        input.selection = TextSelection.fromPosition(TextPosition(offset: input.text.length));
+      });
+    } catch (e) {
+      setState(() => status = 'Voice error: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -347,6 +361,11 @@ class _NemoHomeState extends State<NemoHome> {
                               ),
                               onSubmitted: (_) => sendChat(),
                             ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.mic, size: 20),
+                            onPressed: busy ? null : startVoiceInput,
+                            tooltip: 'Voice command',
                           ),
                         ],
                       ),
