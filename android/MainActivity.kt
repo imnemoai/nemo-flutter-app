@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -32,6 +33,19 @@ class MainActivity : FlutterActivity() {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf(
+                                    "image/*",
+                                    "video/*",
+                                    "application/pdf",
+                                    "text/*",
+                                    "application/json",
+                                    "application/zip",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                )
+                            )
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         startActivityForResult(intent, reqPick)
                     }
@@ -85,13 +99,30 @@ class MainActivity : FlutterActivity() {
         }
         try {
             val uri: Uri = data.data!!
-            val name = queryName(uri) ?: "upload.bin"
+            val rawName = queryName(uri)
+            val extFromMime = contentResolver.getType(uri)?.let {
+                MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
+            }
+            val name = when {
+                !rawName.isNullOrBlank() && rawName.contains(".") -> rawName
+                !rawName.isNullOrBlank() && !extFromMime.isNullOrBlank() -> "$rawName.$extFromMime"
+                !extFromMime.isNullOrBlank() -> "upload_${System.currentTimeMillis()}.$extFromMime"
+                else -> "upload_${System.currentTimeMillis()}.bin"
+            }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
             val outDir = File(cacheDir, "nemo_uploads").apply { mkdirs() }
             val outFile = File(outDir, name)
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output -> input.copyTo(output) }
-            }
-            cb.success(mapOf("path" to outFile.absolutePath, "name" to name))
+            } ?: throw IllegalStateException("Unable to open selected file stream")
+
+            cb.success(
+                mapOf(
+                    "path" to outFile.absolutePath,
+                    "name" to name,
+                    "mime" to (contentResolver.getType(uri) ?: "application/octet-stream")
+                )
+            )
         } catch (e: Exception) {
             cb.error("PICK_ERR", e.message, null)
         }
