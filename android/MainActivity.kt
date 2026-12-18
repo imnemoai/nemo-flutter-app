@@ -4,34 +4,59 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val channelName = "nemo/picker"
     private val reqPick = 9001
+    private val reqVoice = 9002
     private var pendingResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "pickFile") {
-                    if (pendingResult != null) {
-                        result.error("BUSY", "Picker already open", null)
-                        return@setMethodCallHandler
+                when (call.method) {
+                    "pickFile" -> {
+                        if (pendingResult != null) {
+                            result.error("BUSY", "Another action is open", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        startActivityForResult(intent, reqPick)
                     }
-                    pendingResult = result
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
+                    "voiceInput" -> {
+                        if (pendingResult != null) {
+                            result.error("BUSY", "Another action is open", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingResult = result
+                        try {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to NEMO...")
+                            }
+                            startActivityForResult(intent, reqVoice)
+                        } catch (e: Exception) {
+                            pendingResult = null
+                            result.error("VOICE_UNAVAILABLE", e.message, null)
+                        }
                     }
-                    startActivityForResult(intent, reqPick)
-                } else {
-                    result.notImplemented()
+                    else -> result.notImplemented()
                 }
             }
     }
@@ -39,10 +64,21 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != reqPick) return
+        if (requestCode != reqPick && requestCode != reqVoice) return
         val cb = pendingResult
         pendingResult = null
         if (cb == null) return
+
+        if (requestCode == reqVoice) {
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                cb.success(null)
+                return
+            }
+            val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            cb.success(matches?.firstOrNull())
+            return
+        }
+
         if (resultCode != Activity.RESULT_OK || data?.data == null) {
             cb.success(null)
             return
