@@ -59,8 +59,7 @@ jobs:
           cp "$LOGO_SRC" /tmp/nemo_build/assets/nemo_logo.jpeg
 
           mkdir -p /tmp/nemo_build/android/app/src/main/kotlin/com/nemo/nemo_app
-          cat <<'EOF' > /tmp/nemo_build/android/app/src/main/kotlin/com/nemo/nemo_app/MainActivity.kt
-package com.nemo.nemo_app
+          python3 -c 'import pathlib; p = pathlib.Path("/tmp/nemo_build/android/app/src/main/kotlin/com/nemo/nemo_app/MainActivity.kt"); p.write_text("""package com.nemo.nemo_app
 
 import android.app.Activity
 import android.content.Intent
@@ -129,7 +128,7 @@ class MainActivity : FlutterActivity() {
         return null
     }
 }
-EOF
+""")'
 
           mkdir -p /tmp/nemo_build/android/app/src/main/res/xml
           printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors><certificates src="system"/></trust-anchors></base-config></network-security-config>' > /tmp/nemo_build/android/app/src/main/res/xml/network_security_config.xml
