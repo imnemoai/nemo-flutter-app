@@ -1,5 +1,5 @@
 name: nemo_app
-description: Standalone Flutter client for NEMO personal assistant.
+description: Standalone Flutter app for NEMO.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -9,13 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  http: ^1.2.2
-  file_picker: ^8.1.4
-
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^4.0.0
+  http: ^1.7.0
 
 flutter:
   uses-material-design: true
