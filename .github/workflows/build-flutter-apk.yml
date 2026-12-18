@@ -1,4 +1,4 @@
-name: Build NEMO Flutter APK
+name: Build NEMO Standalone APK
 
 on:
   push:
@@ -6,91 +6,99 @@ on:
   workflow_dispatch:
     inputs:
       nemo_base_url:
-        description: "NEMO base URL (Cloudflare trycloudflare URL or http://164.52.193.40:8000)"
+        description: "NEMO base URL"
         required: false
         default: "http://164.52.193.40:8000"
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
-          # Preserve existing repo files (pubspec.yaml, lib/main.dart) while scaffolding android/
-          clean: false
+          path: src
 
-      - name: Set up Java 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Generate Android project & enable cleartext HTTP
-        run: |
-          flutter create --platforms=android --org com.nemo .
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          xml = manifest_path.read_text(encoding="utf-8")
-
-          if "android.permission.INTERNET" not in xml:
-              xml = xml.replace(
-                  "<manifest ",
-                  '<manifest ',
-                  1,
-              )
-              xml = re.sub(
-                  r'(<manifest\b[^>]*>)',
-                  r'\1\n    <uses-permission android:name="android.permission.INTERNET" />',
-                  xml,
-                  count=1,
-              )
-
-          if "android:usesCleartextTraffic=" in xml:
-              xml = re.sub(
-                  r'android:usesCleartextTraffic="(true|false)"',
-                  'android:usesCleartextTraffic="true"',
-                  xml,
-              )
-          else:
-              xml = re.sub(
-                  r'(<application\b)([^>]*>)',
-                  r'\1 android:usesCleartextTraffic="true"\2',
-                  xml,
-                  count=1,
-              )
-
-          # Set a clean launcher label for NEMO
-          if 'android:label="' in xml:
-              xml = re.sub(r'android:label="[^"]*"', 'android:label="NEMO"', xml, count=1)
-
-          manifest_path.write_text(xml, encoding="utf-8")
-          print("Updated AndroidManifest.xml successfully.")
-          PY
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release APK
+      - name: Assemble clean Flutter project & build APK
         env:
           NEMO_BASE_URL: ${{ inputs.nemo_base_url || vars.NEMO_BASE_URL || 'http://164.52.193.40:8000' }}
         run: |
-          flutter build apk --release \
-            --dart-define=NEMO_BASE_URL="$NEMO_BASE_URL"
+          set -euo pipefail
+          rm -rf /tmp/nemo_build
+          flutter create --platforms=android --project-name nemo_app --org com.nemo /tmp/nemo_build
 
-      - name: Upload APK artifact
+          cp src/pubspec.yaml /tmp/nemo_build/pubspec.yaml
+          mkdir -p /tmp/nemo_build/lib
+          cp src/lib/main.dart /tmp/nemo_build/lib/main.dart
+
+          mkdir -p /tmp/nemo_build/android/app/src/main/res/xml
+          cat <<'EOF' > /tmp/nemo_build/android/app/src/main/res/xml/network_security_config.xml
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
+EOF
+
+          cat <<'EOF' > /tmp/nemo_build/android/app/src/main/AndroidManifest.xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application
+        android:label="NEMO"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>
+EOF
+
+          cd /tmp/nemo_build
+          flutter pub get
+          flutter build apk --release --dart-define=NEMO_BASE_URL="$NEMO_BASE_URL"
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp /tmp/nemo_build/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: nemo-flutter-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: nemo-standalone-apk
+          path: out/app-release.apk
           retention-days: 14
